@@ -14,11 +14,11 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 SOURCES="$ROOT/private/macos-release-deps-src"
 # Some of these libraries record their install path unquoted in their CMake files (WebP), so the prefix must have no
-# spaces: it is private/macos-release-deps, or ~/Library/Caches/GT4Recomp/macos-release-deps when the checkout path has
-# spaces (for example under "Application Support"). GT4_RELEASE_DEPS overrides it. release_macos.sh uses the same rule.
+# spaces: it is private/macos-release-deps, or ~/.gt4recomp/macos-release-deps when the checkout path has
+# spaces (for example under "Application Support"; not ~/Library/Caches, which macOS may empty). GT4_RELEASE_DEPS overrides it. release_macos.sh uses the same rule.
 PREFIX="${GT4_RELEASE_DEPS:-$ROOT/private/macos-release-deps}"
 if [[ "$PREFIX" == *" "* ]]; then
-	PREFIX="$HOME/Library/Caches/GT4Recomp/macos-release-deps"
+	PREFIX="$HOME/.gt4recomp/macos-release-deps"
 fi
 [[ "$PREFIX" != *" "* ]] || { echo "the library prefix must not contain spaces: $PREFIX" >&2; exit 1; }
 export MACOSX_DEPLOYMENT_TARGET=14.4

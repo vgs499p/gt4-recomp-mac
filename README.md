@@ -2,7 +2,7 @@
 
 # GT4Recomp for Mac
 
-**Gran Turismo 4, recompiled to run natively on Apple Silicon Macs.**<br>
+**Gran Turismo 4 and GT4 Spec II, recompiled to run natively on Apple Silicon Macs.**<br>
 An unofficial macOS arm64 port of [GT4Recomp](https://github.com/moesuito/gt4-staticrecomp).
 
 ![Apple Silicon](https://img.shields.io/badge/macOS-Apple%20Silicon-2ea44f?style=for-the-badge)
@@ -30,6 +30,7 @@ PCSX2 GS renderer running on **Metal** in its own process.
 | Launcher and a double-clickable `GT4Recomp.app` | Working: sets the game up from your disc image and plays it |
 | Upstream 1.3.0 game (rc14 recipe): 360-degree camera, FoV zoom, full trigger range, frame skip, racing wheels | Working on macOS |
 | Keyboard rebinding, PCSX2 save import, clean quit from the launcher | Working |
+| **Gran Turismo 4 Spec II 1.10** as a second game (upstream's Spec II build, same recipe) | Built and checked against upstream's pins; boots and runs on an Apple M4, not played through yet |
 
 Tested only on an **Apple M4**. Other Apple Silicon Macs should work but have not been tried.
 
@@ -50,6 +51,10 @@ Tested only on an **Apple M4**. Other Apple Silicon Macs should work but have no
   (see the renderer build notes).
 - **Your own disc image of Gran Turismo 4 USA v2.00 (SCUS-97328)** as a plain `.iso`. This repository contains no
   game files.
+- Optional, for Spec II: a **Gran Turismo 4 Spec II 1.10** image. Spec II is a community mod of the *GT4 Online Public
+  Beta* disc (SCUS-97436), not of v2.00: you make it by applying the mod's `.xdelta` patch to your own dump of that beta
+  disc (for example `xdelta3 -d -s "<beta>.iso" "<Spec II 1.10>.xdelta" "<Spec II>.iso"`). It cannot be made from a v2.00
+  image.
 
 ## Install
 
@@ -65,6 +70,8 @@ Tested only on an **Apple M4**. Other Apple Silicon Macs should work but have no
    Security** and click **Open Anyway** next to GT4Recomp (the Homebrew install skips this step).
 3. Choose your Gran Turismo 4 (USA) v2.00 disc image once, then press **Play**. The launcher uses the image where you keep it (keep
    it there). Your settings and saves go in `~/Library/Application Support/GT4Recomp`.
+
+For Spec II, pick **Gran Turismo 4 Spec II** in the launcher and choose your Spec II 1.10 image the same way.
 
 Releases never include the disc image: you always bring your own copy.
 
@@ -145,6 +152,8 @@ Keys can be rebound in the launcher (Settings > Controls, Keyboard view: pick a 
 - **[gt4-decomp](https://github.com/gustavocanepa/gt4-decomp)** (MIT) by gustavocanepa,
   **[Nenkai's GT research](https://github.com/Nenkai)** and **[GT4FS](https://github.com/Razer2015/GT4FS)** by
   Razer2015: the research behind the port.
+- **[Gran Turismo 4 Spec II](https://www.theadmiester.co.uk/specii/)** by TheAdmiester and contributors: the Spec II mod
+  (the second game). This project ships none of its files.
 - **[PCSX2](https://github.com/PCSX2/pcsx2)** (GPL-3.0): the GS renderer in `gt4-gs`.
 - macOS port by vgs499p, with [Claude](https://claude.com/claude-code).
 
@@ -155,7 +164,8 @@ Exact revisions and licenses: [THIRD_PARTY.md](native/THIRD_PARTY.md).
 - GT4Recomp's own code is [MIT](LICENSE). The game executable does not contain or link GPL code; the PCSX2 GS
   (GPL-3.0-or-later) runs only in the separate `gt4-gs` process, whose source is
   [vgs499p/gt4recomp-gs](https://github.com/vgs499p/gt4recomp-gs).
-- You bring your own disc. The project does not include Gran Turismo 4, disc images, BIOS files, keys or saves.
+- You bring your own disc. The project does not include Gran Turismo 4, Spec II files, disc images, BIOS files, keys or
+  saves.
 - "Gran Turismo" and "PlayStation" are trademarks of Sony Interactive Entertainment. Gran Turismo 4, its logos and
   artwork belong to Sony Interactive Entertainment and Polyphony Digital. This is an unofficial fan project, not
   affiliated with or endorsed by either, or by the upstream GT4Recomp project.

@@ -6,6 +6,23 @@
 #   cmake -S . -B build/macos -G Ninja -DCMAKE_BUILD_TYPE=Release
 #   cmake --build build/macos
 #   ctest --test-dir build/macos --output-on-failure
+#
+# Gran Turismo 4 Spec II (decision 0072) is a second build directory with its own game executable, gt4vulkan-spec2:
+#
+#   cmake -S . -B build/macos-spec2 -G Ninja -DCMAKE_BUILD_TYPE=Release -DGT4_TARGET=spec2
+#   cmake --build build/macos-spec2 --target gt4vulkan
+#
+# GT4_TARGET_SPEC2 is defined for every target there, as in native/CMakeLists.txt, so the hook modules carry the Spec II
+# table. The v2.00 hook controls assert the v2.00 table, so CTest runs in the v2.00 build; the Spec II build adds nothing
+# to it (native_game_target, native_spec2_iop and native_spec2_hooks cover the Spec II tables in the v2.00 build).
+
+set(GT4_TARGET "v200" CACHE STRING "Game target: v200 (Gran Turismo 4 v2.00) or spec2 (Gran Turismo 4 Spec II 1.10)")
+set_property(CACHE GT4_TARGET PROPERTY STRINGS v200 spec2)
+if(GT4_TARGET STREQUAL "spec2")
+    add_compile_definitions(GT4_TARGET_SPEC2)
+elseif(NOT GT4_TARGET STREQUAL "v200")
+    message(FATAL_ERROR "Unknown GT4_TARGET '${GT4_TARGET}'; expected v200 or spec2")
+endif()
 
 set(GT4_NATIVE "${CMAKE_SOURCE_DIR}/native")
 set(GT4_WARNINGS -Wall -Wextra)
@@ -85,6 +102,11 @@ gt4_fixture(native_input_recording input_recording_fixture SOURCES "${GT4_NATIVE
 gt4_fixture(native_game_target game_target_fixture SOURCES "${GT4_NATIVE}/game_target_fixture.cpp"
     "${GT4_NATIVE}/game_target_spec2_fixture.cpp")
 set_source_files_properties("${GT4_NATIVE}/game_target_fixture.cpp" PROPERTIES COMPILE_DEFINITIONS GT4_TARGET_FIXTURE_V200)
+# TASK-100: the Spec II IOP reboot image rule and the Spec II hook table (both compile with GT4_TARGET_SPEC2 themselves).
+gt4_fixture(native_spec2_iop spec2_iop_fixture SOURCES "${GT4_NATIVE}/spec2_iop_fixture.cpp")
+gt4_fixture(native_spec2_hooks spec2_hooks_fixture SOURCES "${GT4_NATIVE}/spec2_hooks_fixture.cpp"
+    "${GT4_NATIVE}/race_widescreen.cpp" "${GT4_NATIVE}/race_display.cpp" "${GT4_NATIVE}/license_guard.cpp")
+target_compile_definitions(spec2_hooks_fixture PRIVATE GT4_TARGET_SPEC2)
 gt4_fixture(native_spu2_envelope spu2_envelope_fixture SOURCES "${GT4_NATIVE}/spu2_envelope_fixture.cpp")
 gt4_fixture(native_ipu_fast ipu_fast_fixture SOURCES "${GT4_NATIVE}/ipu_fast_fixture.cpp")
 gt4_fixture(native_race_display race_display_fixture SOURCES "${GT4_NATIVE}/race_display_fixture.cpp"
@@ -229,13 +251,34 @@ endforeach()
 #   private/macos-ipu            prepare_ipu_fast.py                                    slice408-pcsx2.json (receipt)
 #   private/macos-spu2           prepare_spu2_runtime.py                                slice408-pcsx2.json (receipt)
 # Without the runtime capsule and the VU tables the plain donor runtime is built (VU1 and VU0 interpreted, one thread).
+#
+# Spec II (GT4_TARGET=spec2) uses the same capsules except three, checked against docs/inputs/slice408-spec2.json:
+#   private/macos-spec2-runtime  prepare_perf_runtime.py --mtvu --gs-stream --frame-cost --vu0-aot --spec2-iop
+#                                (slice276: the slice262 runtime plus the DNAS310 reboot image and the FILEIO protocol)
+#   private/macos-spec2/vu0-gen  ports/macos/spec2_generate.py (the Spec II VU0 table; VU1 is the v2.00 table)
+#   private/macos-spec2/hooked   ports/macos/spec2_generate.py (the EE units, below)
 set(RC14_PIN "${CMAKE_SOURCE_DIR}/docs/inputs/slice408-pcsx2.json")
 set(RC14_SPEC2_PIN "${CMAKE_SOURCE_DIR}/docs/inputs/slice408-spec2.json")
 file(READ "${RC14_PIN}" rc14_pin)
 file(READ "${RC14_SPEC2_PIN}" rc14_spec2_pin)
-set(GT4_MACOS_RUNTIME_CAPSULE "${CMAKE_SOURCE_DIR}/private/macos-runtime" CACHE PATH
-    "prepare_perf_runtime.py --gs-stream --frame-cost output")
+if(GT4_TARGET STREQUAL "spec2")
+    set(target_pin "${rc14_spec2_pin}")
+    set(runtime_default "${CMAKE_SOURCE_DIR}/private/macos-spec2-runtime")
+    set(runtime_manifest_file "${CMAKE_SOURCE_DIR}/docs/inputs/slice276-spec2-iop-runtime.json")
+    set(runtime_label "slice276 Spec II runtime")
+    set(runtime_sources system vif vu_micro gif memory hw dmac sif)
+    set(vu0_default "${CMAKE_SOURCE_DIR}/private/macos-spec2/vu0-gen")
+else()
+    set(target_pin "${rc14_pin}")
+    set(runtime_default "${CMAKE_SOURCE_DIR}/private/macos-runtime")
+    set(runtime_manifest_file "${CMAKE_SOURCE_DIR}/docs/inputs/slice262-frame-cost-runtime.json")
+    set(runtime_label "slice262 runtime")
+    set(runtime_sources system vif vu_micro gif memory hw dmac)
+    set(vu0_default "${CMAKE_SOURCE_DIR}/private/macos-vu/vu0-gen")
+endif()
+set(GT4_MACOS_RUNTIME_CAPSULE "${runtime_default}" CACHE PATH "prepare_perf_runtime.py output for the target")
 set(GT4_MACOS_VU_DIR "${CMAKE_SOURCE_DIR}/private/macos-vu" CACHE PATH "ports/macos/vu_generate.py output")
+set(GT4_MACOS_VU0_DIR "${vu0_default}" CACHE PATH "the target's VU0 table (vu0_generated.cpp)")
 set(GT4_MACOS_RELEASE_RUNTIME OFF)
 
 # Replaces the donor source `donor_relative` (e.g. "iop/sio2.cpp") with `file` after checking its SHA-256.
@@ -253,32 +296,37 @@ endfunction()
 
 if(EXISTS "${GT4_MACOS_RUNTIME_CAPSULE}/runtime.json" AND EXISTS "${GT4_MACOS_VU_DIR}/vu1-gen/vu1_generated.cpp")
     set(GT4_MACOS_RELEASE_RUNTIME ON)
-    file(READ "${CMAKE_SOURCE_DIR}/docs/inputs/slice262-frame-cost-runtime.json" release_runtime_manifest)
-    foreach(source IN ITEMS system vif vu_micro gif memory hw dmac)
+    file(READ "${runtime_manifest_file}" release_runtime_manifest)
+    foreach(source IN LISTS runtime_sources)
         string(JSON expected GET "${release_runtime_manifest}" source_sha256 "${source}.cpp")
         if(source STREQUAL "gif")
-            gt4_capsule_source("gs/gif.cpp" "${GT4_MACOS_RUNTIME_CAPSULE}/gif.cpp" "${expected}" "slice262 runtime")
+            gt4_capsule_source("gs/gif.cpp" "${GT4_MACOS_RUNTIME_CAPSULE}/gif.cpp" "${expected}" "${runtime_label}")
+        elseif(source STREQUAL "sif")
+            gt4_capsule_source("iop/sif.cpp" "${GT4_MACOS_RUNTIME_CAPSULE}/sif.cpp" "${expected}" "${runtime_label}")
+            # The derived sif.cpp includes runtime/src-relative headers (iop/sif.hpp, hw.hpp) and native/spec2_iop.hpp.
+            set_source_files_properties("${GT4_MACOS_RUNTIME_CAPSULE}/sif.cpp" PROPERTIES
+                INCLUDE_DIRECTORIES "${GT4_DONOR}/runtime/src;${GT4_NATIVE}")
         else()
-            gt4_capsule_source("${source}.cpp" "${GT4_MACOS_RUNTIME_CAPSULE}/${source}.cpp" "${expected}" "slice262 runtime")
+            gt4_capsule_source("${source}.cpp" "${GT4_MACOS_RUNTIME_CAPSULE}/${source}.cpp" "${expected}" "${runtime_label}")
         endif()
     endforeach()
-    string(JSON vu1_table_pin GET "${rc14_pin}" vu1_aot generated_source_sha256)
-    string(JSON vu0_table_pin GET "${rc14_pin}" vu0_aot table_sha256)
+    string(JSON vu1_table_pin GET "${target_pin}" vu1_aot generated_source_sha256)
+    string(JSON vu0_table_pin GET "${target_pin}" vu0_aot table_sha256)
     file(SHA256 "${GT4_MACOS_VU_DIR}/vu1-gen/vu1_generated.cpp" vu1_table_actual)
-    file(SHA256 "${GT4_MACOS_VU_DIR}/vu0-gen/vu0_generated.cpp" vu0_table_actual)
+    file(SHA256 "${GT4_MACOS_VU0_DIR}/vu0_generated.cpp" vu0_table_actual)
     if(NOT vu1_table_actual STREQUAL vu1_table_pin OR NOT vu0_table_actual STREQUAL vu0_table_pin)
-        message(FATAL_ERROR "The VU1/VU0 tables in ${GT4_MACOS_VU_DIR} differ from the rc14 pins")
+        message(FATAL_ERROR "The VU1/VU0 tables (${GT4_MACOS_VU_DIR}, ${GT4_MACOS_VU0_DIR}) differ from the rc14 ${GT4_TARGET} pins")
     endif()
     file(GLOB vu1_generated_parts CONFIGURE_DEPENDS "${GT4_MACOS_VU_DIR}/vu1-gen/vu1_generated_*.cpp")
-    file(GLOB vu0_generated_parts CONFIGURE_DEPENDS "${GT4_MACOS_VU_DIR}/vu0-gen/vu0_generated_*.cpp")
+    file(GLOB vu0_generated_parts CONFIGURE_DEPENDS "${GT4_MACOS_VU0_DIR}/vu0_generated_*.cpp")
     list(SORT vu1_generated_parts)
     list(SORT vu0_generated_parts)
     set(vu_generated_sources "${GT4_MACOS_VU_DIR}/vu1-gen/vu1_generated.cpp" ${vu1_generated_parts}
-        "${GT4_MACOS_VU_DIR}/vu0-gen/vu0_generated.cpp" ${vu0_generated_parts})
+        "${GT4_MACOS_VU0_DIR}/vu0_generated.cpp" ${vu0_generated_parts})
     set_source_files_properties(${vu_generated_sources} PROPERTIES COMPILE_OPTIONS "-Wno-unused-label")
     list(APPEND macos_runtime_files ${vu_generated_sources} "${CMAKE_SOURCE_DIR}/tools/vu_recomp/src/sha256.cpp"
         "${GT4_NATIVE}/mtvu_bridge.cpp")
-    message(STATUS "macOS port: rc14 release runtime (MTVU, VU1 and VU0 AOT, frame-cost hooks)")
+    message(STATUS "macOS port: rc14 release runtime for ${GT4_TARGET} (MTVU, VU1 and VU0 AOT, frame-cost hooks)")
 endif()
 
 # TASK-058 crash-safe memory card: the derived iop/sio2.cpp (atomic writer, native/memcard_store.cpp).
@@ -406,17 +454,24 @@ target_compile_options(gt4_window PRIVATE ${GT4_WARNINGS})
 # (ports/macos/ee_generate.py --profile aspect, equal to the slice217 inventory), then scripts/camera360_units.py adds the
 # camera, FoV, trigger and overlay hook sites; the receipt's output inventory must equal the rc14 pin. Without them the
 # game targets are skipped (docs/MACOS-PORT.md).
-set(GT4_MACOS_EE_GENERATED "${CMAKE_SOURCE_DIR}/private/macos-ee-hooked" CACHE PATH
-    "scripts/camera360_units.py v200 output (table.cpp, units.hpp, unit_*.cpp), with <folder>.camera360-units.json")
+# Spec II: ports/macos/spec2_generate.py runs the same chain on the Spec II disc (derived ELF, S8c seeds, TASK-166 aspect
+# units, camera360_units.py spec2); its output folder `hooked` is checked against the rc14 Spec II pin the same way.
+if(GT4_TARGET STREQUAL "spec2")
+    set(generated_default "${CMAKE_SOURCE_DIR}/private/macos-spec2/hooked")
+else()
+    set(generated_default "${CMAKE_SOURCE_DIR}/private/macos-ee-hooked")
+endif()
+set(GT4_MACOS_EE_GENERATED "${generated_default}" CACHE PATH
+    "scripts/camera360_units.py output for the target (table.cpp, units.hpp, unit_*.cpp), with <folder>.camera360-units.json")
 if(NOT EXISTS "${GT4_MACOS_EE_GENERATED}/table.cpp" OR NOT EXISTS "${GT4_MACOS_EE_GENERATED}/units.hpp")
     message(STATUS "macOS port: the game (ps2game, gt4vulkan) is skipped; generate the EE library from your disc first")
     return()
 endif()
 file(READ "${GT4_MACOS_EE_GENERATED}.camera360-units.json" hooked_receipt)
 string(JSON hooked_actual GET "${hooked_receipt}" output_inventory_sha256)
-string(JSON hooked_expected GET "${rc14_pin}" camera360_units output_inventory_sha256)
+string(JSON hooked_expected GET "${target_pin}" camera360_units output_inventory_sha256)
 if(NOT hooked_actual STREQUAL hooked_expected)
-    message(FATAL_ERROR "${GT4_MACOS_EE_GENERATED} is not the rc14 hooked translation")
+    message(FATAL_ERROR "${GT4_MACOS_EE_GENERATED} is not the rc14 ${GT4_TARGET} hooked translation")
 endif()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${GT4_MACOS_EE_GENERATED}.camera360-units.json")
 file(GLOB macos_generated_sources CONFIGURE_DEPENDS "${GT4_MACOS_EE_GENERATED}/*.cpp")
@@ -432,6 +487,9 @@ add_executable(gt4vulkan "${GT4_MACOS_PORT_DIR}/main.cpp" "${GT4_NATIVE}/game_ma
     "${GT4_NATIVE}/camera_360_hook.cpp" "${GT4_NATIVE}/fov_adjust_hook.cpp" "${GT4_NATIVE}/display_aspect_hook.cpp")
 target_include_directories(gt4vulkan PRIVATE "${GT4_MACOS_PORT_DIR}" "${GT4_NATIVE}")
 target_compile_definitions(gt4vulkan PRIVATE PS2_WINDOW)
+if(GT4_TARGET STREQUAL "spec2")
+    set_target_properties(gt4vulkan PROPERTIES OUTPUT_NAME gt4vulkan-spec2)
+endif()
 if(GT4_MACOS_MEMCARD_ENABLED)
     target_compile_definitions(gt4vulkan PRIVATE GT4_MEMCARD_FLUSH_OVERLAY)
     target_compile_definitions(gt4_window PRIVATE GT4_MEMCARD_FLUSH_OVERLAY)

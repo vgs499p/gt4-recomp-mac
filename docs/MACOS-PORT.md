@@ -241,7 +241,7 @@ uploads nothing:
   libpng with APNG, libjpeg-turbo, libwebp, freetype, plutovg, plutosvg, rapidyaml) from hash-checked sources: the
   versions and hashes of PCSX2's macOS dependency script, SDL3 at the game's pin (hash equal to the GitHub release
   digest). Homebrew bottles target the running macOS only. The prefix must have no spaces (WebP records it unquoted),
-  so a checkout under "Application Support" uses `~/Library/Caches/GT4Recomp/macos-release-deps`.
+  so a checkout under "Application Support" uses `~/.gt4recomp/macos-release-deps` (not `~/Library/Caches`, which macOS may empty).
 - The game (`build/macos-release/game`, release runtime and license guard required, ctest without
   `native_gs_stream_client`), gt4-gs (`build/macos-release/gs-build`, packaged by the fork's `package-macos.sh`) and
   the launcher (`MACOSX_DEPLOYMENT_TARGET=14.4`) are built for macOS 14.4.
@@ -313,3 +313,34 @@ the Mac from the owner's disc and checked against its pin:
 - **Checked:** the app's game reaches the name entry with the rc14 features on (`[camera360] on`, `[fov] on`,
   `[trigger] full range on`, gt4-gs on Metal) and SIGTERM ends it with exit code 0 and `window closed`. **Not checked:** a
   race, the camera/FoV/trigger features in play, the wheel, keyboard rebinding and Stop from the launcher UI.
+
+## Gran Turismo 4 Spec II on macOS (2026-11-29)
+
+The second target (decision 0072) builds on the Mac from upstream's rc14 Spec II recipe (`docs/inputs/slice408-spec2.json`)
+and the owner's Spec II 1.10 image (`spec2-iso.json`, `6a3484b9…`). `ports/macos/spec2_generate.py` runs the whole EE
+chain with the donor translator built by the host clang++ and checks each step against its pin:
+
+| Step | Tool | Checked against |
+|---|---|---|
+| Derived ELF (35 injector words, split data segment) | `scripts/spec2_elf_patch.py` | `spec2-elf.json` derived `36f60b1a…` |
+| S4 translation with the 8 plugin seeds (5 jal hook targets, thunk `0x68A768`, `0x68C7C4`, `0x68C6E8`) | translator | SPEC2-PLAN S4 stats: 1,285,650 instructions, 17,080 functions, 148,756 entries, 2 rejected seeds |
+| S8c seed file (delta against S4) | `scripts/spec2_entry_seeds.py` | `spec2-ee-generated.json` seeds `041c1864…` (1,299 seeds) |
+| S8c translation | translator | `spec2-ee-generated.json` inventory `2d8c92a4…` (348 files) |
+| TASK-166 aspect units | `spec2_aspect_patch.patch_elf`, translator | patched ELF `ef808768…`; only `unit_0031`, `unit_003A` change |
+| rc14 hook sites | `scripts/camera360_units.py spec2` | rc14 `camera360_units` source `e436aa0a…`, output `7105d292…` |
+| VU0 table (upload `0x731180`, 0x920 bytes, padded to 4096; 14 entries of BUILD.md rc9) | `tools/vu_recomp` | rc14 `vu0_aot` image `e5ea672f…`, table `3d045021…` |
+
+The 8 plugin seeds are not written down upstream (SPEC2-PLAN says "12": the hook targets, the thunk and two internal
+functions). These 8 reproduce the S4 translation stats exactly and, from them, the pinned seed file, which is the check.
+
+Runtime capsule: `prepare_perf_runtime.py private/macos-spec2-runtime --assets-root . --mtvu --gs-stream --frame-cost
+--vu0-aot --spec2-iop`, equal on all 8 sources to `slice276-spec2-iop-runtime.json`. VU1, memory card, IPU, SPU2 and the
+slice277 license guard are the v2.00 capsules (the Spec II pin names the same hashes).
+
+Build: `cmake -S . -B build/macos-spec2 -G Ninja -DCMAKE_BUILD_TYPE=Release -DGT4_TARGET=spec2`, then
+`cmake --build build/macos-spec2 --target gt4vulkan` gives `gt4vulkan-spec2`. `GT4_TARGET_SPEC2` is defined for every
+target there (as `native/CMakeLists.txt` does), so CTest runs in the v2.00 build; `native_spec2_iop` and
+`native_spec2_hooks` are new controls in both builds. `package_app.py --game-spec2` puts the game in
+`Contents/MacOS/game/gt4vulkan-spec2` (the launcher's `games::SPEC2.executable`), and `release_macos.sh` builds both.
+The launcher's Spec II setup (`gt4l-disc` `spec2`) derives the same ELF from the image in Rust; nothing there is
+Windows-only.

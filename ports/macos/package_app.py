@@ -5,11 +5,13 @@
 Inputs (defaults are the paths the macOS build writes):
   --launcher  launcher/target/release/GT4Recomp      (cargo build --release -p gt4l-tauri)
   --game      build/macos/ports/macos/gt4vulkan      (milestone 2, release profile)
+  --game-spec2 build/macos-spec2/ports/macos/gt4vulkan-spec2   (optional: Gran Turismo 4 Spec II, GT4_TARGET=spec2)
   --gs        build/macos/ports/macos/gs             (gt4gs/package-macos.sh of the gt4recomp-gs fork)
 
 Bundle layout:
   Contents/MacOS/GT4Recomp                       the launcher (CFBundleExecutable)
   Contents/MacOS/game/gt4vulkan                  the game (paths::game_directory = <program folder>/game)
+  Contents/MacOS/game/gt4vulkan-spec2            Spec II, when given (games::SPEC2.executable, same folder)
   Contents/Resources/data/gs/current.txt         the renderer as an installed gt4-gs version, read beneath the
   Contents/Resources/data/gs/<version>/...       player's data folder (paths::resolve_layout on macOS)
   Contents/Frameworks/*.dylib                    every non-system library the three programs load
@@ -129,6 +131,7 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--launcher", type=Path, default=REPO / "launcher/target/release/GT4Recomp")
     parser.add_argument("--game", type=Path, default=REPO / "build/macos/ports/macos/gt4vulkan")
+    parser.add_argument("--game-spec2", type=Path, help="the Spec II game (GT4_TARGET=spec2 build); optional")
     parser.add_argument("--gs", type=Path, default=REPO / "build/macos/ports/macos/gs")
     parser.add_argument("--gs-version", default=DEFAULT_GS_VERSION)
     parser.add_argument("--libraries", type=Path,
@@ -137,7 +140,7 @@ def main():
                         help="LSMinimumSystemVersion; packaging fails if a bundled program or library needs a newer macOS")
     args = parser.parse_args()
 
-    for required in (args.launcher, args.game, args.gs / "gt4-gs"):
+    for required in (args.launcher, args.game, args.gs / "gt4-gs") + ((args.game_spec2,) if args.game_spec2 else ()):
         if not required.is_file():
             raise SystemExit(f"missing input: {required}")
     app = args.out.resolve()
@@ -154,6 +157,9 @@ def main():
     game = macos / "game" / "gt4vulkan"
     shutil.copy2(args.launcher, launcher)
     shutil.copy2(args.game, game)
+    spec2 = macos / "game" / "gt4vulkan-spec2"
+    if args.game_spec2:
+        shutil.copy2(args.game_spec2, spec2)
     shutil.copytree(args.gs, gs_dir)
     renderer = gs_dir / "gt4-gs"
     (gs_root / "current.txt").write_text(args.gs_version + "\n")
@@ -161,6 +167,8 @@ def main():
     # Libraries, then the search path of each program relative to where it sits in the bundle.
     programs = {launcher: "@executable_path/../Frameworks", game: "@executable_path/../../Frameworks",
                 renderer: "@executable_path/../../../../Frameworks"}
+    if args.game_spec2:
+        programs[spec2] = "@executable_path/../../Frameworks"
     copied = bundle_libraries(list(programs), frameworks, args.libraries.resolve() if args.libraries else None)
     floor = tuple(int(part) for part in args.min_macos.split("."))
     too_new = [f"{path.name} needs macOS {'.'.join(map(str, minimum_macos(path)))}"
