@@ -760,6 +760,58 @@ fn real_flow_end_to_end() {
     fs::write(data.parent().unwrap().join("real-flow-report.txt"), report.join("\n")).unwrap();
 }
 
+/// macOS: a fresh install of the app as a player has it, with the owner's real images (read-only, linked, never copied):
+/// a new data folder that reads the renderer bundled in the app (as `paths::resolve_layout` does on macOS), the app's own
+/// setup steps for each game, a second start, and the Play plan with the app's own game programs. Play is never started.
+///     GT4_AUDIT_DATA_DIR=<fresh scratch folder>  GT4_AUDIT_APP=/Applications/GT4Recomp.app
+///     GT4_REAL_ISO=<Gran Turismo 4 (USA) (v2.00).iso>  GT4_SPEC2_ISO=<Gran Turismo 4 Spec II v1.10.iso>
+///     cargo test -p gt4l-tauri --release macos_app_flow -- --ignored --nocapture
+#[test]
+#[ignore = "real discs and the installed app; see the comment"]
+fn macos_app_flow_both_games() {
+    let data = PathBuf::from(std::env::var("GT4_AUDIT_DATA_DIR").expect("set GT4_AUDIT_DATA_DIR"));
+    let app = PathBuf::from(std::env::var("GT4_AUDIT_APP").expect("set GT4_AUDIT_APP"));
+    assert!(!data.exists(), "GT4_AUDIT_DATA_DIR must be a fresh folder");
+    let mut dirs = DataDirs::new(&data);
+    dirs.add_read_layer(app.join("Contents").join("Resources").join("data"));
+    let pins = Pins::embedded().unwrap();
+    let game_dir = app.join("Contents").join("MacOS").join("game");
+    for (id, variable) in [("spec2", "GT4_SPEC2_ISO"), ("gt4", "GT4_REAL_ISO")] {
+        let image = PathBuf::from(std::env::var(variable).unwrap_or_else(|_| panic!("set {variable}")));
+        let shared = launch(&dirs, &pins);
+        commands::select_game_of(id.into(), &shared).unwrap();
+        println!("[{id}] before setup: {}", screen(&shared)["setup"]);
+        let info = setup::choose_disc_path_for(&shared, &image, Some(id)).expect("the image is accepted");
+        println!("[{id}] accepted: {} ({}), game {}, mismatch {}", info.name, info.serial, info.game, info.mismatch);
+        assert_eq!((info.game.as_str(), info.mismatch), (id, false));
+        let recorder = Recorder::default();
+        let started = Instant::now();
+        let seen = run_setup(&shared, &recorder, setup::github_renderer());
+        println!("[{id}] setup took {:.1} s; states seen: {seen:?}", started.elapsed().as_secs_f64());
+        println!("[{id}] renderer events: {:?}", recorder.names("renderer-progress"));
+        println!("[{id}] setup-finished: {:?}", recorder.names("setup-finished"));
+        let view = screen(&shared);
+        println!("[{id}] after setup: {}", view["setup"]);
+        assert_eq!(view["setup"]["state"], "done", "{view}");
+
+        let second = launch(&dirs, &pins);
+        commands::select_game_of(id.into(), &second).unwrap();
+        let view = screen(&second);
+        println!("[{id}] second start: {} / games {}", view["setup"]["state"], commands::games_list_of(&second).unwrap()["games"]);
+        assert_eq!(view["setup"]["state"], "done", "{view}");
+        lock(&second).config.dev_game_dir = Some(game_dir.clone());
+        let plan = play_plan(&second, Path::new(".")).unwrap_or_else(|message| panic!("[{id}] Play refused: {message}"));
+        println!("[{id}] play program: {}", plan.program.display());
+        println!("[{id}] play arguments: {:?}", plan.arguments);
+        assert!(plan.program.is_file(), "{}", plan.program.display());
+        for argument in plan.arguments.iter().filter(|argument| argument.starts_with('/')) {
+            let path = Path::new(argument);
+            let needed = path.extension().is_some_and(|extension| extension == "iso") || path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("SCUS_"));
+            assert!(!needed || path.is_file(), "[{id}] Play names a file that is not there: {argument}");
+        }
+    }
+}
+
 // Two games (TASK-101) -----------------------------------------------------------------------------------------------
 
 /// A synthetic Spec II executable (a small ELF32 with the plugin segment) and pins that describe it.
