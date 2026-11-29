@@ -1,7 +1,7 @@
 # Homebrew cask for GT4Recomp for Mac (this repository is its own tap):
 #   brew tap vgs499p/gt4-recomp-mac https://github.com/vgs499p/gt4-recomp-mac
 #   brew install --cask gt4recomp
-# Bring your own Gran Turismo 4 (USA) v2.00 disc image (and optionally a Spec II 1.10 image); the app never includes them.
+# Bring your own Gran Turismo 4 (USA) v2.00 image (and optionally Spec II 1.10); the app never includes them.
 cask "gt4recomp" do
   version "1.3.0-mac.2"
   sha256 "8327cb16a2ef159d2121371195e3f1e28ad4424b99e2777cc93a2f22d46c3f0f"
